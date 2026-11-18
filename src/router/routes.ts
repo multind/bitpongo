@@ -5,6 +5,7 @@ export const routes = [
     component: () => import('@/layout/index.vue'),
     children: [
       { path: 'help', component: () => import('@/views/help/index.vue'), meta: { title: 'content.help', border: true } },
+      { path: 'help/docs/:id', component: () => import('@/views/help/details.vue'), meta: { title: 'content.help', border: true } },
       {
         path: 'articles',
         component: () => import('@/views/help/index.vue'),

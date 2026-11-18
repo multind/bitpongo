@@ -8,17 +8,42 @@
       ><RouterLink :aria-current="kind === 'HELP' ? 'page' : undefined" to="/help">{{ t('content.help') }}</RouterLink
       ><RouterLink :aria-current="kind === 'ARTICLE' ? 'page' : undefined" to="/articles">{{ t('content.articles') }}</RouterLink></nav
     >
+    <p v-if="kind === 'HELP'" class="help-intro">{{ copy.intro }}</p>
+    <p v-if="kind === 'HELP' && languageFallback" class="help-notice" role="status">{{ copy.fallback }}</p>
+    <div v-if="kind === 'HELP' && legacyFallback" class="help-notice" role="status">
+      <p>{{ copy.legacy }}</p
+      ><button type="button" :disabled="busy" @click="retryGuides">{{ copy.retry }}</button>
+    </div>
     <form class="content-search" role="search" @submit.prevent="search"
       ><input v-model="query" type="search" maxlength="100" :placeholder="t('content.search')" :aria-label="t('content.search')" /><button
         :disabled="busy || !active"
         >{{ t('content.search') }}</button
       ></form
     >
+    <label v-if="kind === 'HELP' && guides !== null" class="guide-filter">
+      <span>{{ copy.category }}</span>
+      <select v-model="category" data-test="guide-category">
+        <option value="all">{{ copy.categories.all }}</option>
+        <option v-for="key in categories" :key="key" :value="key">{{ copy.categories[key] || key }}</option>
+      </select>
+    </label>
     <section class="results" :aria-label="t(kind === 'HELP' ? 'content.help' : 'content.articles')" :aria-busy="busy">
       <p v-if="error" role="alert">{{ t('content.loadFailed') }}</p>
       <button v-if="error && !hasMore" :disabled="busy" @click="load(0)">{{ t('market.retry') }}</button>
       <p v-if="busy" role="status">{{ t('common.loading') }}</p>
-      <p v-if="!busy && !error && !items.length">{{ t('content.empty') }}</p>
+      <template v-if="kind === 'HELP' && guides !== null">
+        <p v-if="!busy && !filteredGuides.length">{{ copy.empty }}</p>
+        <article v-for="guide in filteredGuides" :key="guide.id" class="content-result">
+          <RouterLink :to="`/help/docs/${guide.id}`"
+            ><div class="result-copy">
+              <span class="guide-meta">{{ copy.categories[guide.category] || guide.category }} · {{ copy.guide }}</span>
+              <h2>{{ guide.title }}</h2
+              ><p>{{ guide.summary }}</p> </div
+            ><PageIcon name="chevron"
+          /></RouterLink>
+        </article>
+      </template>
+      <p v-else-if="!busy && !error && !items.length">{{ t('content.empty') }}</p>
       <article v-for="item in items" :key="item.slug" class="content-result"
         ><RouterLink data-test="article-link" :to="`/articles/${item.slug}`"
           ><div class="result-copy"
@@ -60,9 +85,25 @@
   import { useUserStore } from '@/store/modules/user';
   import PageIcon from '@/components/PageIcon.vue';
   import { formatInstant } from '@/utils/timeUtils';
+  import { loadHelpDocs, selectHelpDocs, type HelpGuide } from '@/api/helpDocs';
+  import { helpCopy } from './copy';
   const props = withDefaults(defineProps<{ kind?: 'HELP' | 'ARTICLE' }>(), { kind: 'HELP' });
   const { t, locale } = useI18n();
   const user = useUserStore();
+  const copy = computed(() => helpCopy(locale.value));
+  const guides = ref<HelpGuide[] | null>(null);
+  const languageFallback = ref(false),
+    legacyFallback = ref(false),
+    category = ref('all');
+  const categories = computed(() => [...new Set((guides.value ?? []).map((guide) => guide.category))]);
+  const filteredGuides = computed(() => {
+    const query = searched.value.toLocaleLowerCase();
+    return (guides.value ?? []).filter(
+      (guide) =>
+        (category.value === 'all' || category.value === guide.category) &&
+        `${guide.title}\n${guide.summary}\n${guide.searchText}`.toLocaleLowerCase().includes(query),
+    );
+  });
   const token = user.token;
   const active = computed(() => !!token && token === user.token);
   const query = ref(''),
@@ -77,6 +118,11 @@
     page = ref(0);
   let mounted = true,
     generation = 0;
+  let historyGeneration = 0;
+  function retryGuides() {
+    guides.value = null;
+    void load(0);
+  }
   async function load(next = 0) {
     if (!active.value) return;
     const current = ++generation;
@@ -87,6 +133,22 @@
       hasMore.value = false;
     }
     try {
+      if (props.kind === 'HELP') {
+        try {
+          const catalogue = await loadHelpDocs(guides.value === null);
+          if (!mounted || !active.value || current !== generation) return;
+          const selected = selectHelpDocs(catalogue.articles, locale.value);
+          guides.value = selected.articles;
+          languageFallback.value = selected.fallback;
+          legacyFallback.value = false;
+          return;
+        } catch {
+          if (!mounted || !active.value || current !== generation) return;
+          legacyFallback.value = true;
+          guides.value = null;
+          languageFallback.value = false;
+        }
+      }
       const result = await listArticles({ kind: props.kind, locale: locale.value, q: searched.value, page: next });
       if (!mounted || !active.value || current !== generation) return;
       items.value = next === 0 ? result.items : [...items.value, ...result.items];
@@ -99,11 +161,12 @@
     }
   }
   async function loadHistory() {
+    const current = ++historyGeneration;
     try {
       const rows = await getSearchHistory();
-      if (mounted && active.value) history.value = rows;
+      if (mounted && active.value && current === historyGeneration) history.value = rows;
     } catch {
-      if (mounted && active.value) historyError.value = true;
+      if (mounted && active.value && current === historyGeneration) historyError.value = true;
     }
   }
   async function search() {
@@ -148,10 +211,12 @@
     () => user.token,
     () => {
       ++generation;
+      ++historyGeneration;
       history.value = [];
       items.value = [];
       hasMore.value = false;
       busy.value = false;
+      historyError.value = false;
     },
   );
   onMounted(() => {
@@ -161,6 +226,7 @@
   onUnmounted(() => {
     mounted = false;
     ++generation;
+    ++historyGeneration;
   });
 </script>
 <style scoped lang="scss">
@@ -168,6 +234,46 @@
 
   .help-page {
     padding: 1rem 0.75rem;
+  }
+
+  .help-intro,
+  .help-notice,
+  .guide-meta {
+    font-size: 0.875rem;
+    line-height: 1.65;
+    color: #69776e;
+  }
+
+  .help-notice {
+    padding: 0.875rem;
+    margin-bottom: 1rem;
+    background: #eef4fd;
+    border-radius: 0.75rem;
+  }
+
+  .help-notice p {
+    margin: 0 0 0.5rem;
+  }
+
+  .guide-filter {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    justify-content: space-between;
+    margin: 1rem 0;
+    font-size: 0.875rem;
+  }
+
+  .guide-filter select {
+    min-width: 0;
+    max-width: 65%;
+    min-height: 2.75rem;
+    padding: 0.5rem;
+    font: inherit;
+    color: inherit;
+    background: white;
+    border: 1px solid #e4e7e4;
+    border-radius: 0.75rem;
   }
 
   .help-heading {

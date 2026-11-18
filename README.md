@@ -1,5 +1,9 @@
 # Bitpongo
 
+## Illustrated Help Center
+
+User tutorials are authored in the sibling `bitpongo-doc` repository (English and Simplified Chinese). Run `npm run sync:help` after editing those guides, then test/build and commit `public/help-docs/`. Normal frontend builds use the committed assets and do not require the docs checkout. Other App languages explicitly fall back to English. The Help Center renders allowlisted structured content, not arbitrary HTML; existing API help remains a labelled fallback if the tutorial bundle cannot load. Include the frontend build in mobile resources when releasing an updated offline bundle.
+
 [English](README.md) | [简体中文](README_zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)

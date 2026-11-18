@@ -1,5 +1,9 @@
 # Bitpongo
 
+## 图文帮助中心
+
+用户教程源于相邻 `bitpongo-doc` 仓库的英文及简体中文 Markdown。更新后执行 `npm run sync:help`，测试、构建并提交生成的 `public/help-docs/`。正常前端构建只依赖已提交资源，不需要文档仓库。其他界面语言明确回退至英文。帮助正文仅渲染允许的结构化内容，不执行任意 HTML；教程包加载失败时，明确标记并回退到旧版 API 帮助。发布移动端时，需要同时更新内置前端资源。
+
 [English](README.md) | [简体中文](README_zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Vue](https://img.shields.io/badge/Vue-3-42B883.svg)](https://vuejs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg)](https://www.typescriptlang.org/)
